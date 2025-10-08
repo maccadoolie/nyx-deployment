@@ -48,3 +48,7 @@ Thumbs.db
 ehthumbs.db
 # Large model files
 *.gguf
+
+# Sensitive data
+conversations.json
+responsesapi-delete
