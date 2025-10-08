@@ -46,3 +46,5 @@ Thumbs.db
 .Spotlight-V100
 .Trashes
 ehthumbs.db
+# Large model files
+*.gguf
