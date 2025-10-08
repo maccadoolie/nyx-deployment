@@ -1,0 +1,146 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Theme System */
+:root {
+  /* Dark theme (default) */
+  --bg-primary: #0f0f23;
+  --bg-secondary: #1a1a2e;
+  --bg-tertiary: #16213e;
+  --text-primary: #ffffff;
+  --text-secondary: #b8b8d4;
+  --text-accent: #e94560;
+  --border-color: rgba(233, 69, 96, 0.3);
+  --glass-bg: rgba(26, 26, 46, 0.7);
+  --glass-border: rgba(233, 69, 96, 0.3);
+  --gradient-from: #0f0f23;
+  --gradient-via: #1a1a2e;
+  --gradient-to: #16213e;
+  --neon-primary: #e94560;
+  --neon-secondary: #f39c12;
+}
+
+/* Grunge Theme */
+[data-theme="grunge"] {
+  --bg-primary: #0d0d0d;
+  --bg-secondary: #1a1a1a;
+  --bg-tertiary: #2d2d2d;
+  --text-primary: #e0e0e0;
+  --text-secondary: #b0b0b0;
+  --text-accent: #c0c0c0;
+  --border-color: rgba(160, 160, 160, 0.3);
+  --glass-bg: rgba(45, 45, 45, 0.8);
+  --glass-border: rgba(160, 160, 160, 0.2);
+  --gradient-from: #0d0d0d;
+  --gradient-via: #1a1a1a;
+  --gradient-to: #2d2d2d;
+  --neon-primary: #8a8a8a;
+  --neon-secondary: #c0c0c0;
+}
+
+/* Light Theme */
+[data-theme="light"] {
+  --bg-primary: #ffffff;
+  --bg-secondary: #f8fafc;
+  --bg-tertiary: #e2e8f0;
+  --text-primary: #1e293b;
+  --text-secondary: #64748b;
+  --text-accent: #3b82f6;
+  --border-color: rgba(59, 130, 246, 0.3);
+  --glass-bg: rgba(248, 250, 252, 0.9);
+  --glass-border: rgba(59, 130, 246, 0.2);
+  --gradient-from: #ffffff;
+  --gradient-via: #f8fafc;
+  --gradient-to: #e2e8f0;
+  --neon-primary: #3b82f6;
+  --neon-secondary: #1d4ed8;
+}
+
+/* Dynamic Theme Base */
+body {
+  background: linear-gradient(135deg, var(--gradient-from) 0%, var(--gradient-via) 50%, var(--gradient-to) 100%);
+  min-height: 100vh;
+  color: var(--text-primary);
+  transition: all 0.3s ease;
+}
+
+/* Themed scrollbar */
+.chat-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: var(--neon-primary) transparent;
+}
+
+.chat-scrollbar::-webkit-scrollbar {
+  width: 8px;
+}
+
+.chat-scrollbar::-webkit-scrollbar-track {
+  background: var(--bg-secondary);
+  border-radius: 4px;
+}
+
+.chat-scrollbar::-webkit-scrollbar-thumb {
+  background: linear-gradient(45deg, var(--neon-primary), var(--neon-secondary));
+  border-radius: 4px;
+  border: 1px solid var(--border-color);
+}
+
+.chat-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(45deg, var(--neon-secondary), var(--neon-primary));
+  box-shadow: 0 0 8px var(--border-color);
+}
+
+/* Themed glow effects */
+@keyframes nyx-pulse {
+  0%, 100% {
+    opacity: 1;
+    box-shadow: 0 0 20px var(--neon-primary), 0 0 40px var(--neon-secondary);
+  }
+  50% {
+    opacity: 0.8;
+    box-shadow: 0 0 30px var(--neon-primary), 0 0 60px var(--neon-secondary);
+  }
+}
+
+.typing-glow {
+  animation: nyx-pulse 2s ease-in-out infinite;
+}
+
+/* Neon border effect */
+.neon-border {
+  border: 2px solid var(--border-color);
+  background: var(--glass-bg);
+  box-shadow: 0 0 15px var(--border-color);
+  transition: all 0.3s ease;
+}
+
+.neon-border:hover {
+  box-shadow: 0 0 25px var(--border-color), 0 0 40px var(--neon-secondary);
+  transform: translateY(-1px);
+}
+
+/* Glass morphism effect */
+.glass {
+  background: rgba(26, 26, 46, 0.7);
+  backdrop-filter: blur(20px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+/* Sexy gradient text */
+.gradient-text {
+  background: linear-gradient(45deg, #e94560, #f39c12, #8e44ad);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+/* Hover effects */
+.hover-lift {
+  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.hover-lift:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 25px rgba(233, 69, 96, 0.3);
+}

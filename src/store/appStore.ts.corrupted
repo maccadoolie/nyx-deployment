@@ -1,0 +1,631 @@
+import { create } from 'zustand'
+import { persist } from 'zustand/middleware'
+import { LocalNyxAPI, NyxMemoryManager, type ChatMessage, type MemoryItem, type ConversationThread } from '../utils/api'
+import { MEMORY_CONFIG } from '../utils/memoryConfig'
+
+interface Message {
+  id: string
+  content: string
+  role: 'user' | 'assistant'
+  timestamp: Date
+  metadata?: {
+    model?: string
+    tokens?: number
+    duration?: number
+    thread?: string
+  }
+}
+
+interface AppState {
+  // Chat state
+  messages: Message[]
+  isTyping: boolean
+  currentModel: string
+  modelStatus: 'connecting' | 'connected' | 'disconnected'
+  
+  // Memory state
+  conversationThreads: ConversationThread[]
+  currentThread: string | null
+  memoryCount: number
+  
+  // UI state
+  currentView: 'chat' | 'memory' | 'settings'
+  sidebarCollapsed: boolean
+  theme: 'dark' | 'grunge' | 'light'
+  
+  // Settings
+  ollamaUrl: string
+  memoryEnabled: boolean
+  personalityMode: boolean
+  
+  // API instances
+  nyxApi: LocalNyxAPI
+  memoryManager: NyxMemoryManager
+  
+  // Internal state
+  _hasInitialized: boolean
+  _isInitializing: boolean
+  
+  // Actions
+  addMessage: (message: Omit<Message, 'id' | 'timestamp'>) => void
+  sendMessage: (content: string) => Promise<void>
+  setTyping: (typing: boolean) => void
+  setCurrentView: (view: 'chat' | 'memory' | 'settings') => void
+  toggleSidebar: () => void
+  setTheme: (theme: 'dark' | 'grunge' | 'light') => void
+  updateSettings: (settings: Partial<Pick<AppState, 'ollamaUrl' | 'currentModel' | 'memoryEnabled' | 'personalityMode'>>) => void
+  clearChat: () => void
+  loadConversationThreads: () => Promise<void>
+  createNewThread: (title: string) => void
+  switchThread: (threadTitle: string) => void
+  importMemories: (jsonData: MemoryItem[]) => Promise<void>
+  checkModelStatus: () => Promise<void>
+  initializeApp: () => Promise<void>
+  primeNyxWithInitialContext: () => Promise<void>
+  exportMemoriesToFile: () => Promise<void>
+  assignRecentMemoriesToCurrentThread: (count?: number) => void
+}
+
+export const useAppStore = create<AppState>()(
+  persist(
+    (set, get) => ({
+      // Initial state
+      messages: [],
+      isTyping: false,
+      currentModel: 'nyx-v5',
+      modelStatus: 'disconnected',
+      conversationThreads: [],
+      currentThread: null,
+      memoryCount: 0,
+      currentView: 'chat',
+      sidebarCollapsed: false,
+      theme: 'dark',
+      ollamaUrl: 'http://localhost:11434',
+      memoryEnabled: true,
+      personalityMode: true,
+      
+      // Initialize API instances
+      nyxApi: new LocalNyxAPI('http://localhost:11434', 'nyx-v5'),
+      memoryManager: new NyxMemoryManager(),
+      
+      // Auto-initialize on store creation
+            // Internal state
+      _hasInitialized: false,
+      _isInitializing: false,
+      
+      // Actions
+      addMessage: (message) => {
+        const currentState = get()
+        const newMessage = {
+          ...message,
+          id: crypto.randomUUID(),
+          timestamp: new Date(),
+          metadata: {
+            ...message.metadata,
+            thread: currentState.currentThread || 'General'
+          }
+        }
+        
+        set((state) => ({
+          messages: [...state.messages, newMessage]
+        }))
+        
+        // Add to memory if enabled
+        const state = get()
+        if (state.memoryEnabled) {
+          // If no current thread, create one from the first message
+          let threadToUse = state.currentThread
+          if (!threadToUse && message.role === 'user') {
+            // Create thread from first few words of user message
+            const threadTitle = message.content.slice(0, 30).trim() + (message.content.length > 30 ? '...' : '')
+            state.createNewThread(threadTitle)
+            threadToUse = threadTitle
+          } else if (!threadToUse) {
+            threadToUse = 'General'
+          }
+          
+          console.log('💾 Adding memory to thread:', threadToUse, '- Role:', message.role)
+          state.memoryManager.addMemory(
+            message.content,
+            message.role,
+            threadToUse
+          )
+        }
+      },
+      
+      sendMessage: async (content: string) => {
+        const state = get()
+        
+        // Add user message
+        state.addMessage({
+          content,
+          role: 'user'
+        })
+        
+        state.setTyping(true)
+        
+        try {
+          // ---------- CONTEXT BUILD (Streamlit-style per-message) ----------
+          let chatMessages: ChatMessage[] = []
+          
+          // STEP 0: NO system message override - let Ollama use the Modelfile system prompt!
+          // The Modelfile has Nyx's true identity and we shouldn't override it
+          
+          // STEP 1: Personality memories (like Streamlit - compressed top 2)
+          if (state.personalityMode && state.memoryEnabled) {
+            console.log('🧠 Adding personality context...')
+            const personalityMemories = state.memoryManager.getPersonalityMemories(MEMORY_CONFIG.PERSONALITY_MEMORIES_COUNT)
+            if (personalityMemories.length > 0) {
+              // Compress personality like Streamlit: join top 2 with " | "
+              const topPersona = personalityMemories.slice(0, 2)
+              const joinedPersona = topPersona
+                .map(mem => mem.message.slice(0, MEMORY_CONFIG.PERSONALITY_TEXT_LIMIT))
+                .join(' | ')
+              
+              chatMessages.push({
+                role: 'system',
+                content: `PERSONA: ${joinedPersona}`,
+                timestamp: new Date()
+              })
+              console.log(`🧠 Added ${topPersona.length} personality memories`)
+            }
+          }
+          
+
+                        }
+          
+          // STEP 2: Keyword-relevant memories (like Streamlit - dynamic per query)
+              const recentThreadMessages = threadMessages
+                .filter((mem: any) => mem.role !== 'system') // Skip system thread titles
+                .slice(-4) // Last 4 messages from THIS thread only
+                
+              console.log(`� Adding ${recentThreadMessages.length} messages from current thread: ${state.currentThread}`)
+              
+              recentThreadMessages.forEach((mem: any) => {
+                chatMessages.push({
+                  role: mem.role as 'user' | 'assistant',
+                  content: mem.message,
+                  timestamp: new Date(mem.timestamp * 1000)
+                })
+              })
+            } else {
+              console.log('📱 No previous messages in current thread - starting fresh')
+            }
+          }
+          
+          // STEP 2: Keyword-relevant memories (like Streamlit - dynamic per query)
+          if (state.memoryEnabled) {
+            console.log('🧠 Adding keyword context...')
+            const keywordMemories = state.memoryManager.filterMemories(content)
+            if (keywordMemories.length > 0) {
+              // Add top 2 keyword memories like Streamlit
+              const topKeywords = keywordMemories.slice(0, MEMORY_CONFIG.KEYWORD_CONTEXT_COUNT)
+              topKeywords.forEach(mem => {
+                chatMessages.push({
+                  role: mem.role as 'user' | 'assistant',
+                  content: mem.message.slice(0, MEMORY_CONFIG.KEYWORD_TEXT_LIMIT),
+                  timestamp: new Date(mem.timestamp * 1000)
+                })
+              })
+              console.log(`🧠 Added ${topKeywords.length} keyword memories`)
+            }
+          }
+          
+          // STEP 3: Current thread context (recent messages from THIS thread only)
+          if (state.memoryEnabled && state.currentThread) {
+            console.log('🧠 Adding current thread context...')
+            const threads = state.memoryManager.getConversationThreads()
+            const currentThreadData = threads.find(t => t.title === state.currentThread)
+            const threadMessages = currentThreadData?.messages || []
+            
+            if (threadMessages.length > 0) {
+              // Get recent thread messages (exclude system thread titles)
+              const recentThreadMessages = threadMessages
+                .filter((mem: any) => mem.role !== 'system' || !mem.title) // Skip thread title markers
+                .slice(-MEMORY_CONFIG.ACTIVE_CHAT_LIMIT) // Last N messages from THIS thread
+                
+              console.log(`🧠 Adding ${recentThreadMessages.length} messages from current thread: ${state.currentThread}`)
+              
+              recentThreadMessages.forEach((mem: any) => {
+                chatMessages.push({
+                  role: mem.role as 'user' | 'assistant',
+                  content: mem.message,
+                  timestamp: new Date(mem.timestamp * 1000)
+                })
+              })
+            }
+          }
+          chatMessages.push({
+            role: 'user',
+            content: content,
+            timestamp: new Date()
+          })
+
+          console.log(`🧠 Total context messages: ${chatMessages.length} (history + memory + current user message)`)
+          console.log('🧠 Memory breakdown:')
+          const roles = chatMessages.reduce((acc: any, msg) => {
+            acc[msg.role] = (acc[msg.role] || 0) + 1
+            return acc
+          }, {})
+          console.log(`   ${roles.system || 0} system, ${roles.user || 0} user, ${roles.assistant || 0} assistant messages`)          // Send to local Nyx model
+          const response = await state.nyxApi.sendMessage(chatMessages)
+          
+          // Add assistant response
+          state.addMessage({
+            content: response.content,
+            role: 'assistant',
+            metadata: response.metadata
+          })
+          
+          // Memory is already added via addMessage calls above
+          // Refresh conversation threads and current thread view to show new messages immediately
+          if (state.memoryEnabled && state.currentThread) {
+            console.log('🔄 Refreshing conversation threads and current thread view...')
+            await state.loadConversationThreads()
+            
+            // Reload current thread messages to show new messages in UI
+            const currentThread = state.conversationThreads.find(t => t.title === state.currentThread)
+            if (currentThread) {
+              const updatedMessages = currentThread.messages
+                .filter(mem => mem.role !== 'system')
+                .map(mem => ({
+                  id: crypto.randomUUID(),
+                  content: mem.message,
+                  role: mem.role as 'user' | 'assistant',
+                  timestamp: new Date(mem.timestamp * 1000),
+                  metadata: { thread: state.currentThread || undefined }
+                }))
+              
+              set({ messages: updatedMessages })
+              console.log(`🔄 Refreshed current thread view with ${updatedMessages.length} messages`)
+            }
+          }
+          
+        } catch (error) {
+          console.error('Error sending message:', error)
+          state.addMessage({
+            content: 'Sorry, I encountered an error connecting to the Nyx model. Please check if Ollama is running and the nyx-v5 model is installed.',
+            role: 'assistant',
+            metadata: {
+              model: state.currentModel
+            }
+          })
+        } finally {
+          state.setTyping(false)
+        }
+      },
+      
+      setTyping: (typing) => set({ isTyping: typing }),
+      
+      setCurrentView: (view) => set({ currentView: view }),
+      
+      toggleSidebar: () =>
+        set((state) => ({ sidebarCollapsed: !state.sidebarCollapsed })),
+      
+      setTheme: (theme) => {
+        set({ theme })
+        // Apply theme to document root for CSS variables
+        document.documentElement.setAttribute('data-theme', theme)
+      },
+      
+      updateSettings: (settings) => {
+        set((state) => {
+          const newState = { ...state, ...settings }
+          
+          // Update API instances if URLs changed
+          if (settings.ollamaUrl || settings.currentModel) {
+            newState.nyxApi = new LocalNyxAPI(
+              settings.ollamaUrl || state.ollamaUrl,
+              settings.currentModel || state.currentModel
+            )
+          }
+          
+          return newState
+        })
+        
+        // Check model status after settings update
+        get().checkModelStatus()
+      },
+      
+      clearChat: () => {
+        console.log('🗑️ Clearing chat and starting new conversation (preserving system message)')
+        set({ 
+          messages: [],
+          currentThread: null  // Clear current thread for new conversation
+        })
+        // Note: System message remains loaded in API class (Streamlit pattern)
+      },
+      
+      // Fix for reassigning recent unthreaded memories to current thread
+      assignRecentMemoriesToCurrentThread: (count: number = 20) => {
+        const state = get()
+        if (!state.currentThread) return
+        
+        console.log(`🔧 Reassigning last ${count} unthreaded memories to thread: ${state.currentThread}`)
+        state.memoryManager.assignRecentMemoriesToThread(state.currentThread, count)
+        state.loadConversationThreads()
+      },
+      
+      loadConversationThreads: async () => {
+        const state = get()
+        try {
+          // Don't call loadMemories() here - it's handled in initializeApp()
+          // Just get the current threads from already-loaded memories
+          const threads = state.memoryManager.getConversationThreads()
+          const memoryCount = threads.reduce((acc, thread) => acc + thread.messages.length, 0)
+          
+          set({ 
+            conversationThreads: threads,
+            memoryCount: memoryCount
+          })
+          
+          console.log(`💬 Conversation threads loaded: ${threads.length} threads with ${memoryCount} total messages`)
+        } catch (error) {
+          console.error('Error loading conversation threads:', error)
+        }
+      },
+      
+      createNewThread: (title: string) => {
+        const state = get()
+        if (state.memoryManager && title.trim()) {
+          console.log(`🆕 Creating new thread: ${title}`)
+          
+          // Clear current messages and chat history
+          set({ 
+            messages: [],
+            currentThread: title  // Set as current thread immediately
+          })
+          
+          // Add thread title to memory manager (will auto-save to backbone)
+          state.memoryManager.addThreadTitle(title)
+          
+          // ✅ Reload threads to update UI immediately
+          state.loadConversationThreads()
+          
+          console.log(`✅ New thread created and set as current: ${title}`)
+          
+          console.log(`✅ Thread "${title}" created and activated`)
+        }
+      },
+      
+      switchThread: (threadTitle: string) => {
+        const state = get()
+        set({ currentThread: threadTitle })
+        
+        console.log('🧵 Switching to thread:', threadTitle)
+        
+        // Load messages from this thread
+        const thread = state.conversationThreads.find(t => t.title === threadTitle)
+        if (thread) {
+          console.log('🧵 Found thread with', thread.messages.length, 'messages')
+          const threadMessages = thread.messages
+            .filter(mem => mem.role !== 'system')
+            .map(mem => ({
+              id: crypto.randomUUID(),
+              content: mem.message,
+              role: mem.role as 'user' | 'assistant',
+              timestamp: new Date(mem.timestamp * 1000),
+              metadata: { thread: threadTitle }
+            }))
+          
+          console.log('🧵 Loading', threadMessages.length, 'messages into chat')
+          set({ messages: threadMessages })
+        } else {
+          console.log('🧵 Thread not found:', threadTitle)
+        }
+      },
+      
+      importMemories: async (jsonData: MemoryItem[]) => {
+        const state = get()
+        try {
+          await state.memoryManager.importFromConversationsFile(jsonData)
+          await state.loadConversationThreads()
+          console.log(`Successfully imported ${jsonData.length} memories!`)
+          
+          // Show success notification
+          state.addMessage({
+            content: `Successfully imported ${jsonData.length} memories from conversations.json! 🎉`,
+            role: 'assistant',
+            metadata: { model: 'system' }
+          })
+        } catch (error) {
+          console.error('Error importing memories:', error)
+          state.addMessage({
+            content: 'Error importing memories. Please check the file format.',
+            role: 'assistant',
+            metadata: { model: 'system' }
+          })
+        }
+      },
+      
+      checkModelStatus: async () => {
+        const state = get()
+        set({ modelStatus: 'connecting' })
+        
+        try {
+          const isAvailable = await state.nyxApi.checkModelStatus()
+          set({ modelStatus: isAvailable ? 'connected' : 'disconnected' })
+        } catch (error) {
+          set({ modelStatus: 'disconnected' })
+        }
+      },
+      
+      // Initialize the app - load memories and check model
+      initializeApp: async () => {
+        const state = get()
+        if (state._hasInitialized || state._isInitializing) {
+          console.log('🔄 App already initialized or initializing, skipping...')
+          return
+        }
+        
+        set({ _isInitializing: true })
+        
+        console.log('🚀 Initializing Nyx Vision...')
+        console.log('🌐 Browser environment:',
+          'User Agent:', navigator.userAgent.substring(0, 50) + '...',
+          'localStorage:', typeof localStorage !== 'undefined',
+          'Protocol:', window.location.protocol,
+          'Origin:', window.location.origin
+        )
+        
+        try {
+          // Load existing memories from localStorage (user's conversations)
+          console.log('💾 Loading existing memories from localStorage...')
+          await state.memoryManager.loadMemories()
+          
+          // Check if we have any memories loaded
+          const currentMemoryCount = state.memoryManager.getStats().messages_indexed
+          
+          // Memory manager now handles conversations.json as single source of truth
+          console.log(`💾 Memory system initialized with ${currentMemoryCount} memories`)
+          console.log('💾 conversations.json → cache → ready (single source of truth)')
+          
+          // Load conversation threads
+          console.log('💬 Loading conversation threads...')
+          await state.loadConversationThreads()
+          console.log('💬 Conversation threads loaded:', state.conversationThreads.length)
+          
+          // Restore current thread if persisted (like Streamlit pattern)
+          if (state.currentThread) {
+            console.log('🧵 Restoring current thread from persistence:', state.currentThread)
+            const thread = state.conversationThreads.find(t => t.title === state.currentThread)
+            if (thread) {
+              console.log('🧵 Found persisted thread, loading messages...')
+              // Load the thread messages into the current chat
+              const threadMessages = thread.messages
+                .filter(mem => mem.role !== 'system')
+                .map(mem => ({
+                  id: crypto.randomUUID(),
+                  content: mem.message,
+                  role: mem.role as 'user' | 'assistant',
+                  timestamp: new Date(mem.timestamp * 1000),
+                  metadata: { thread: state.currentThread || undefined }
+                }))
+              
+              set({ messages: threadMessages })
+              console.log(`🧵 Restored ${threadMessages.length} messages from thread: ${state.currentThread}`)
+            } else {
+              console.log('🧵 Persisted thread not found, clearing current thread')
+              set({ currentThread: null })
+            }
+          } else {
+            console.log('🧵 No current thread persisted')
+          }
+          
+          // Check model status
+          await state.checkModelStatus()
+          console.log('🤖 Model status checked')
+          
+          set({ _hasInitialized: true, _isInitializing: false })
+          console.log('✅ Nyx Vision initialized successfully!')
+          
+      // Load system message once on startup (Streamlit pattern)
+      console.log('🌙 Loading system message once on startup...')
+      // System message will be loaded on first sendMessage call automatically
+      
+      // Skip startup priming - let natural conversation handle context (Streamlit pattern)
+      console.log('🌙 Skipping startup priming - using natural conversation flow (Streamlit pattern)')        } catch (error) {
+          console.error('❌ Error initializing app:', error)
+          set({ _isInitializing: false })
+        }
+      },
+
+      // Prime Nyx with initial context (like streamlit startup)
+      primeNyxWithInitialContext: async () => {
+        const state = get()
+        
+        if (!state.memoryEnabled || state.memoryCount === 0) {
+          console.log('🌙 Skipping priming - no memories or memory disabled')
+          return
+        }
+
+        try {
+          console.log('🌙 Priming Nyx with startup context...')
+          
+          // Build lightweight startup context (like streamlit)
+          let startupMessages: ChatMessage[] = []
+          
+          // Add personality memories (compressed)
+          if (state.personalityMode) {
+            const personalityMemories = state.memoryManager.getPersonalityMemories(MEMORY_CONFIG.STARTUP_PERSONALITY_COUNT)
+            if (personalityMemories.length > 0) {
+              const personalityBlock = personalityMemories
+                .map(mem => mem.message.slice(0, MEMORY_CONFIG.PERSONALITY_TEXT_LIMIT))
+                .join(' | ')
+              
+              startupMessages.push({
+                role: 'system',
+                content: `PERSONA: ${personalityBlock}`,
+                timestamp: new Date()
+              })
+            }
+          }
+          
+          // Add minimal recent memories
+          const recentMemories = state.memoryManager.getRecentMemories(MEMORY_CONFIG.STARTUP_RECENT_CONTEXT)
+          recentMemories.forEach(mem => {
+            startupMessages.push({
+              role: mem.role as 'user' | 'assistant',
+              content: mem.message.slice(0, 200), // Truncate for efficiency
+              timestamp: new Date(mem.timestamp * 1000)
+            })
+          })
+          
+          // Add awareness prompt
+          startupMessages.push({
+            role: 'user',  
+            content: 'Nyx: You now have your personality and recent context loaded. Acknowledge briefly.',
+            timestamp: new Date()
+          })
+          
+          console.log(`🌙 Sending startup context with ${startupMessages.length} messages`)
+          
+          // Send to Nyx (but don't display in chat)
+          const response = await state.nyxApi.sendMessage(startupMessages)
+          const responseText = typeof response === 'string' ? response : response.content || 'No response'
+          console.log(`🌙 Nyx startup response: ${responseText.slice(0, 100)}...`)
+          
+          console.log('✅ Nyx successfully primed with initial context!')
+          
+        } catch (error) {
+          console.error('❌ Error priming Nyx:', error)
+        }
+      },
+
+      // Export memories directly to conversations.json (with backend or download fallback)
+      exportMemoriesToFile: async () => {
+        const state = get()
+        try {
+          console.log('📤 Saving memories directly to conversations.json...')
+          const success = await state.memoryManager.saveToConversationsFile()
+          if (success) {
+            console.log('✅ Memories saved directly to conversations.json!')
+          } else {
+            console.log('📁 Backup file created - please replace conversations.json manually')
+          }
+        } catch (error) {
+          console.error('❌ Error saving memories:', error)
+          // Fallback to download export
+          try {
+            await state.memoryManager.exportToConversationsFile()
+            console.log('📁 Fallback export completed')
+          } catch (fallbackError) {
+            console.error('❌ Fallback export also failed:', fallbackError)
+          }
+        }
+      }
+    }),
+    {
+      name: 'nyx-vision-store',
+      partialize: (state) => ({
+        currentModel: state.currentModel,
+        ollamaUrl: state.ollamaUrl,
+        memoryEnabled: state.memoryEnabled,
+        personalityMode: state.personalityMode,
+        sidebarCollapsed: state.sidebarCollapsed,
+        currentThread: state.currentThread,
+        theme: state.theme
+      })
+    }
+  )
+)

@@ -1,0 +1,45 @@
+# RunPod Configuration
+# Use this for GitHub integration deployment
+
+# Docker image (optional - RunPod can build from Dockerfile)
+docker_image: runpod/pytorch:2.2.0-py3.11-cuda12.1.1-devel-ubuntu22.04
+
+# Environment variables
+env:
+  MODEL_NAME: "maccadoolie/nyx-gpt-oss-120b"
+  MAX_MODEL_LEN: "8192"
+  TENSOR_PARALLEL_SIZE: "2"
+  GPU_MEMORY_UTILIZATION: "0.90"
+  PORT: "8000"
+  HOST: "0.0.0.0"
+
+# GPU requirements
+gpu:
+  type: "A100-80GB"
+  count: 2
+  
+# Ports to expose
+ports:
+  - 8000
+
+# Volume mounts (for model caching)
+volumes:
+  - /workspace/.cache/huggingface:/root/.cache/huggingface
+
+# Startup command
+start_command: "python start_server.py"
+
+# Serverless settings (if using serverless)
+serverless:
+  handler: "handler.py"
+  max_workers: 1
+  timeout: 300
+  idle_timeout: 60
+  
+# Health check
+health_check:
+  path: "/health"
+  port: 8000
+  interval: 30
+  timeout: 10
+  start_period: 300
